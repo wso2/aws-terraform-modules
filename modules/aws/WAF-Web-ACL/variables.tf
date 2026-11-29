@@ -243,7 +243,19 @@ variable "rules" {
     rate_based_statement = optional(object({
       limit              = number
       aggregate_key_type = string
+      # Window in seconds (60, 120, 300 or 600); null keeps the AWS default of 300.
+      evaluation_window_sec = optional(number)
+      # Keys for aggregate_key_type = "CUSTOM_KEYS". Each entry sets ip = true or a label_namespace.
+      custom_keys = optional(list(object({
+        ip              = optional(bool, false)
+        label_namespace = optional(string)
+      })), [])
       scope_down_statement = optional(object({
+        # Counts only requests carrying a label (or a label namespace) added by an earlier rule.
+        label_match_statement = optional(object({
+          scope = optional(string, "LABEL")
+          key   = string
+        }))
         ip_set_reference_statement = optional(object({
           arn = string
         }))
@@ -640,6 +652,17 @@ variable "rules" {
       oversize_handling         = optional(string, "CONTINUE")
       exempt_ip_set_arn         = optional(string)
     }))
+
+    # Labels added to matching requests, for later rate rules to key or scope down on
+    rule_labels = optional(list(string), [])
+
+    # URI path regex match, ANDed with an optional exclude regex and an optional (negated) IP set
+    uri_path_regex_match_statement = optional(object({
+      regex_string         = string
+      exclude_regex_string = optional(string)
+      ip_set_arn           = optional(string)
+      negate_ip_set        = optional(bool, false)
+    }))
   }))
 
   # Validation 0: geo_match_statement.country_codes must be non-empty and each
@@ -876,30 +899,29 @@ variable "rules" {
     error_message = "Each statement inside scope_down_statement.and_statement.statements / or_statement.statements (and their not_statement-nested variants) must specify exactly one of byte_match_statement or ip_set_reference_statement."
   }
 
-  # Validation 9: rate_based_statement.limit must be within AWS WAF bounds and
-  # aggregate_key_type must be IP or CONSTANT (FORWARDED_IP / CUSTOM_KEYS would
-  # require forwarded_ip_config / custom_key blocks the module does not
-  # render). CONSTANT counts all matching requests under one key, which AWS WAF
-  # only accepts together with a scope_down_statement.
+  # Validation 9: rate limit bounds, aggregate key type and custom keys, evaluation window
   validation {
     condition = alltrue([
       for v in var.rules :
       v.rate_based_statement.limit >= 10 && v.rate_based_statement.limit <= 2000000000
-      && contains(["IP", "CONSTANT"], v.rate_based_statement.aggregate_key_type)
+      && contains(["IP", "CONSTANT", "CUSTOM_KEYS"], v.rate_based_statement.aggregate_key_type)
       && (v.rate_based_statement.aggregate_key_type != "CONSTANT" || try(v.rate_based_statement.scope_down_statement, null) != null)
+      && (v.rate_based_statement.aggregate_key_type == "CUSTOM_KEYS"
+        ? length(v.rate_based_statement.custom_keys) >= 1 && length(v.rate_based_statement.custom_keys) <= 5
+      : length(v.rate_based_statement.custom_keys) == 0)
+      && alltrue([for k in v.rate_based_statement.custom_keys : k.ip != (k.label_namespace != null)])
+      && (v.rate_based_statement.evaluation_window_sec == null || contains([60, 120, 300, 600], coalesce(v.rate_based_statement.evaluation_window_sec, 300)))
       if try(v.rate_based_statement, null) != null
     ])
-    error_message = "rate_based_statement.limit must be between 10 and 2000000000 and aggregate_key_type must be IP or CONSTANT; CONSTANT additionally requires a scope_down_statement."
+    error_message = "rate_based_statement.limit must be between 10 and 2000000000 and aggregate_key_type must be IP, CONSTANT or CUSTOM_KEYS; CONSTANT additionally requires a scope_down_statement, CUSTOM_KEYS needs 1-5 custom_keys (each exactly one of ip = true or label_namespace) and other types none, and evaluation_window_sec must be 60, 120, 300 or 600 when set."
   }
 
-  # Validation 10: rate_based_statement.scope_down_statement must specify
-  # exactly one of ip_set_reference_statement, not_statement, or
-  # uri_path_scoped_statement, and not_statement must wrap an
-  # ip_set_reference_statement.
+  # Validation 10: exactly one rate-based scope-down branch; not_statement wraps an IP set
   validation {
     condition = alltrue([
       for v in var.rules :
       (
+        (try(v.rate_based_statement.scope_down_statement.label_match_statement, null) != null ? 1 : 0) +
         (try(v.rate_based_statement.scope_down_statement.ip_set_reference_statement, null) != null ? 1 : 0) +
         (try(v.rate_based_statement.scope_down_statement.not_statement, null) != null ? 1 : 0) +
         (try(v.rate_based_statement.scope_down_statement.uri_path_scoped_statement, null) != null ? 1 : 0) == 1
@@ -909,7 +931,41 @@ variable "rules" {
       )
       if try(v.rate_based_statement.scope_down_statement, null) != null
     ])
-    error_message = "rate_based_statement.scope_down_statement must specify exactly one of ip_set_reference_statement, not_statement, or uri_path_scoped_statement, and not_statement must contain an ip_set_reference_statement."
+    error_message = "rate_based_statement.scope_down_statement must specify exactly one of label_match_statement, ip_set_reference_statement, not_statement, or uri_path_scoped_statement, and not_statement must contain an ip_set_reference_statement."
+  }
+
+  # Validation 10a: scope-down label match needs scope LABEL or NAMESPACE and a key
+  validation {
+    condition = alltrue([
+      for v in var.rules :
+      contains(["LABEL", "NAMESPACE"], v.rate_based_statement.scope_down_statement.label_match_statement.scope)
+      && length(v.rate_based_statement.scope_down_statement.label_match_statement.key) > 0
+      if try(v.rate_based_statement.scope_down_statement.label_match_statement, null) != null
+    ])
+    error_message = "rate_based_statement.scope_down_statement.label_match_statement.scope must be LABEL or NAMESPACE, and key must be non-empty."
+  }
+
+  # Validation 17: URI path regexes within 512 characters; negate_ip_set needs ip_set_arn
+  validation {
+    condition = alltrue([
+      for v in var.rules :
+      length(v.uri_path_regex_match_statement.regex_string) > 0
+      && length(v.uri_path_regex_match_statement.regex_string) <= 512
+      && (v.uri_path_regex_match_statement.exclude_regex_string == null || (length(coalesce(v.uri_path_regex_match_statement.exclude_regex_string, "")) > 0 && length(coalesce(v.uri_path_regex_match_statement.exclude_regex_string, "")) <= 512))
+      && (!v.uri_path_regex_match_statement.negate_ip_set || v.uri_path_regex_match_statement.ip_set_arn != null)
+      if try(v.uri_path_regex_match_statement, null) != null
+    ])
+    error_message = "uri_path_regex_match_statement.regex_string and exclude_regex_string (when set) must be 1-512 characters, and negate_ip_set = true needs an ip_set_arn."
+  }
+
+  # Validation 18: rule_labels entries must be non-empty and distinct.
+  validation {
+    condition = alltrue([
+      for v in var.rules :
+      alltrue([for l in v.rule_labels : length(l) > 0])
+      && length(distinct(v.rule_labels)) == length(v.rule_labels)
+    ])
+    error_message = "rule_labels entries must be non-empty and distinct."
   }
 
   # Validation 11: uri_path_scoped_statement path prefixes must be non-empty

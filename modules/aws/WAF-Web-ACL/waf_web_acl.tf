@@ -126,6 +126,13 @@ resource "aws_wafv2_web_acl" "web_acl" {
         }
       }
 
+      dynamic "rule_label" {
+        for_each = rule.value.rule_labels
+        content {
+          name = rule_label.value
+        }
+      }
+
       dynamic "override_action" {
         for_each = rule.value.override_action != null ? [rule.value.override_action] : []
         content {
@@ -443,16 +450,37 @@ resource "aws_wafv2_web_acl" "web_acl" {
         dynamic "rate_based_statement" {
           for_each = rule.value.rate_based_statement != null ? [rule.value.rate_based_statement] : []
           content {
-            limit              = rate_based_statement.value.limit
-            aggregate_key_type = rate_based_statement.value.aggregate_key_type
+            limit                 = rate_based_statement.value.limit
+            aggregate_key_type    = rate_based_statement.value.aggregate_key_type
+            evaluation_window_sec = rate_based_statement.value.evaluation_window_sec
 
-            # Optional scope-down: ip_set_reference_statement directly,
-            # not_statement wrapping one (exempt trusted source IPs from the
-            # rate limit), or uri_path_scoped_statement (rate-limit a URI
-            # path prefix). Validations 9/10 enforce exactly one branch.
+            dynamic "custom_key" {
+              for_each = rate_based_statement.value.custom_keys
+              content {
+                dynamic "ip" {
+                  for_each = custom_key.value.ip ? [1] : []
+                  content {}
+                }
+                dynamic "label_namespace" {
+                  for_each = custom_key.value.label_namespace != null ? [custom_key.value.label_namespace] : []
+                  content {
+                    namespace = label_namespace.value
+                  }
+                }
+              }
+            }
+
+            # Optional scope-down: label match, IP set, NOT IP set or URI path prefix
             dynamic "scope_down_statement" {
               for_each = rate_based_statement.value.scope_down_statement != null ? [rate_based_statement.value.scope_down_statement] : []
               content {
+                dynamic "label_match_statement" {
+                  for_each = scope_down_statement.value.label_match_statement != null ? [scope_down_statement.value.label_match_statement] : []
+                  content {
+                    scope = label_match_statement.value.scope
+                    key   = label_match_statement.value.key
+                  }
+                }
                 dynamic "ip_set_reference_statement" {
                   for_each = scope_down_statement.value.ip_set_reference_statement != null ? [scope_down_statement.value.ip_set_reference_statement] : []
                   content {
@@ -1586,6 +1614,79 @@ resource "aws_wafv2_web_acl" "web_acl" {
               content {
                 priority = text_transformation.key
                 type     = text_transformation.value
+              }
+            }
+          }
+        }
+
+        # uri_path_regex_match_statement with no exclusion or IP set: the regex alone.
+        dynamic "regex_match_statement" {
+          for_each = try(rule.value.uri_path_regex_match_statement, null) != null && try(rule.value.uri_path_regex_match_statement.exclude_regex_string, null) == null && try(rule.value.uri_path_regex_match_statement.ip_set_arn, null) == null ? [rule.value.uri_path_regex_match_statement] : []
+          content {
+            regex_string = regex_match_statement.value.regex_string
+            field_to_match {
+              uri_path {}
+            }
+            text_transformation {
+              priority = 0
+              type     = "NONE"
+            }
+          }
+        }
+
+        # URI path regex ANDed with an exclude regex and/or IP set
+        dynamic "and_statement" {
+          for_each = try(rule.value.uri_path_regex_match_statement, null) != null && (try(rule.value.uri_path_regex_match_statement.exclude_regex_string, null) != null || try(rule.value.uri_path_regex_match_statement.ip_set_arn, null) != null) ? [rule.value.uri_path_regex_match_statement] : []
+          content {
+            statement {
+              regex_match_statement {
+                regex_string = and_statement.value.regex_string
+                field_to_match {
+                  uri_path {}
+                }
+                text_transformation {
+                  priority = 0
+                  type     = "NONE"
+                }
+              }
+            }
+            dynamic "statement" {
+              for_each = and_statement.value.exclude_regex_string != null ? [and_statement.value.exclude_regex_string] : []
+              content {
+                not_statement {
+                  statement {
+                    regex_match_statement {
+                      regex_string = statement.value
+                      field_to_match {
+                        uri_path {}
+                      }
+                      text_transformation {
+                        priority = 0
+                        type     = "NONE"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            dynamic "statement" {
+              for_each = and_statement.value.ip_set_arn != null && !and_statement.value.negate_ip_set ? [and_statement.value.ip_set_arn] : []
+              content {
+                ip_set_reference_statement {
+                  arn = statement.value
+                }
+              }
+            }
+            dynamic "statement" {
+              for_each = and_statement.value.ip_set_arn != null && and_statement.value.negate_ip_set ? [and_statement.value.ip_set_arn] : []
+              content {
+                not_statement {
+                  statement {
+                    ip_set_reference_statement {
+                      arn = statement.value
+                    }
+                  }
+                }
               }
             }
           }

@@ -97,6 +97,12 @@ variable "object_ownership" {
   default     = "BucketOwnerPreferred"
 }
 
+variable "name" {
+  description = "Bucket name to use instead of the generated name"
+  type        = string
+  default     = null
+}
+
 variable "lifecycle_rules" {
   description = "Lifecycle rules for the bucket; an empty list creates no lifecycle configuration. Each rule applies to objects under prefix (whole bucket when null) and may define storage-class transitions, current/noncurrent object expiration, and incomplete multipart upload cleanup."
   type = list(object({

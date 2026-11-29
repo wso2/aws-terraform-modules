@@ -22,7 +22,7 @@
 # Reason: Logging not required as of now for S3 Buckets, if required it will be added as a separate resource
 # trivy:ignore:AVD-AWS-0089
 resource "aws_s3_bucket" "s3_bucket" {
-  bucket        = join("-", [var.project, var.application, var.environment, var.region, "bucket"])
+  bucket        = coalesce(var.name, join("-", [var.project, var.application, var.environment, var.region, "bucket"]))
   force_destroy = var.force_destroy
   tags          = var.tags
 }
