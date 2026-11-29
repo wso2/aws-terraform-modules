@@ -8,16 +8,16 @@
 # You may not alter or remove any copyright or other notice from copies of this content.
 #
 # --------------------------------------------------------------------------------------
-data "aws_eks_cluster" "eks_cluster" {
-  name = join("-", [var.project, var.application, var.environment, var.region, "eks"])
+# The OIDC issuer is read off the cluster resource, not through a data source. A data
+# source that carries depends_on is deferred to apply time whenever that dependency has a
+# pending change, so any in-place change to the cluster made the issuer unknown at plan
+# time. url forces replacement on aws_iam_openid_connect_provider, so that unknown planned
+# a destroy-and-create of the cluster's IRSA trust anchor. The resource attribute is
+# carried over from state on an in-place update and stays known.
 
-  depends_on = [
-    aws_eks_cluster.eks_cluster
-  ]
-}
 # Obtain TLS certificate for the OIDC provider
 data "tls_certificate" "tls" {
-  url = data.aws_eks_cluster.eks_cluster.identity[0].oidc[0].issuer
+  url = aws_eks_cluster.eks_cluster.identity[0].oidc[0].issuer
 }
 
 data "aws_iam_policy_document" "cluster_autoscaler_sts_policy" {
@@ -34,10 +34,6 @@ data "aws_iam_policy_document" "cluster_autoscaler_sts_policy" {
       type        = "Federated"
     }
   }
-
-  depends_on = [
-    aws_iam_openid_connect_provider.eks_ca_oidc_provider
-  ]
 }
 
 data "aws_iam_policy_document" "cluster_lb_sts_policy" {
@@ -54,10 +50,6 @@ data "aws_iam_policy_document" "cluster_lb_sts_policy" {
       type        = "Federated"
     }
   }
-
-  depends_on = [
-    aws_iam_openid_connect_provider.eks_ca_oidc_provider
-  ]
 }
 
 data "aws_iam_policy_document" "cluster_container_cloudwatch_fluent_bit_agent_sts_policy" {
@@ -74,10 +66,6 @@ data "aws_iam_policy_document" "cluster_container_cloudwatch_fluent_bit_agent_st
       type        = "Federated"
     }
   }
-
-  depends_on = [
-    aws_iam_openid_connect_provider.eks_ca_oidc_provider
-  ]
 }
 
 data "aws_iam_policy_document" "cluster_cloudwatch_agent_sts_policy" {
@@ -94,10 +82,6 @@ data "aws_iam_policy_document" "cluster_cloudwatch_agent_sts_policy" {
       type        = "Federated"
     }
   }
-
-  depends_on = [
-    aws_iam_openid_connect_provider.eks_ca_oidc_provider
-  ]
 }
 
 data "aws_iam_policy_document" "cluster_ebs_csi_driver_sts_policy" {
@@ -114,10 +98,6 @@ data "aws_iam_policy_document" "cluster_ebs_csi_driver_sts_policy" {
       type        = "Federated"
     }
   }
-
-  depends_on = [
-    aws_iam_openid_connect_provider.eks_ca_oidc_provider
-  ]
 }
 
 data "aws_iam_policy_document" "cluster_efs_csi_driver_sts_policy" {
@@ -134,8 +114,4 @@ data "aws_iam_policy_document" "cluster_efs_csi_driver_sts_policy" {
       type        = "Federated"
     }
   }
-
-  depends_on = [
-    aws_iam_openid_connect_provider.eks_ca_oidc_provider
-  ]
 }
