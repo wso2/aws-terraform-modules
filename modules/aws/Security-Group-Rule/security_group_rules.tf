@@ -17,6 +17,7 @@ resource "aws_security_group_rule" "security_group_rule" {
   from_port         = var.rules[count.index].from_port
   to_port           = var.rules[count.index].to_port
   protocol          = var.rules[count.index].protocol
+  description       = var.rules[count.index].description
   # A rule has one source kind. Empty lists become null, and a security group
   # source is honoured; a rule with no source is accepted by the API and then
   # never found again.

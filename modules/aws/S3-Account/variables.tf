@@ -97,6 +97,18 @@ variable "object_ownership" {
   default     = "BucketOwnerPreferred"
 }
 
+variable "bucket_name" {
+  description = "Explicit bucket name. Null falls back to the join(project, application, environment, region, \"bucket\") default."
+  type        = string
+  default     = null
+}
+
+variable "acl" {
+  description = "Canned ACL to apply to the bucket, e.g. \"log-delivery-write\". Null skips setting an ACL."
+  type        = string
+  default     = null
+}
+
 variable "lifecycle_rules" {
   description = "Lifecycle rules for the bucket; an empty list creates no lifecycle configuration. Each rule applies to objects under prefix (whole bucket when null) and may define storage-class transitions, current/noncurrent object expiration, and incomplete multipart upload cleanup."
   type = list(object({
