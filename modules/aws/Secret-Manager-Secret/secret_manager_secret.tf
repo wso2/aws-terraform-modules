@@ -13,6 +13,7 @@
 # Reason: Variable KMS_KEY_ID is defined and can be used for explicit key encryption
 # trivy:ignore:AVD-AWS-0098
 resource "aws_secretsmanager_secret" "secretsmanager_secret" {
+  count                   = local.create_secret ? 1 : 0
   name                    = var.secret_name
   recovery_window_in_days = var.recovery_window_in_days
 
@@ -29,7 +30,8 @@ resource "aws_secretsmanager_secret" "secretsmanager_secret" {
 }
 
 resource "aws_secretsmanager_secret_version" "secretsmanager_secret_version" {
-  secret_id     = aws_secretsmanager_secret.secretsmanager_secret.id
+  count         = local.create_secret && !var.ignore_secret_string_changes ? 1 : 0
+  secret_id     = aws_secretsmanager_secret.secretsmanager_secret[0].id
   secret_string = var.secret_string
 
   lifecycle {
@@ -37,13 +39,21 @@ resource "aws_secretsmanager_secret_version" "secretsmanager_secret_version" {
   }
 }
 
+# Sets the initial value only as later values are written outside Terraform
+resource "aws_secretsmanager_secret_version" "secretsmanager_secret_version_unmanaged" {
+  count         = local.create_secret && var.ignore_secret_string_changes ? 1 : 0
+  secret_id     = aws_secretsmanager_secret.secretsmanager_secret[0].id
+  secret_string = var.secret_string
+
+  lifecycle {
+    ignore_changes = [secret_string]
+  }
+}
+
 resource "aws_secretsmanager_secret_policy" "secretsmanager_secret_policy" {
-
-  count = var.create_secret_reader_iam_policy ? 1 : 0
-
-  secret_arn = aws_secretsmanager_secret.secretsmanager_secret.arn
+  count      = local.create_secret && var.create_secret_reader_iam_policy ? 1 : 0
+  secret_arn = aws_secretsmanager_secret.secretsmanager_secret[0].arn
   policy     = data.aws_iam_policy_document.iam_policy_document[0].json
-
   depends_on = [
     data.aws_iam_policy_document.iam_policy_document,
     aws_secretsmanager_secret.secretsmanager_secret

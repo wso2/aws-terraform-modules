@@ -10,18 +10,18 @@
 # --------------------------------------------------------------------------------------
 
 output "secret_id" {
-  value      = aws_secretsmanager_secret.secretsmanager_secret.id
+  value      = local.create_secret ? aws_secretsmanager_secret.secretsmanager_secret[0].id : var.existing_secret_id
   depends_on = [aws_secretsmanager_secret.secretsmanager_secret]
 }
 output "secret_arn" {
-  value      = aws_secretsmanager_secret.secretsmanager_secret.arn
+  value      = one(aws_secretsmanager_secret.secretsmanager_secret[*].arn)
   depends_on = [aws_secretsmanager_secret.secretsmanager_secret]
 }
 output "secret_version" {
-  value      = aws_secretsmanager_secret_version.secretsmanager_secret_version.version_id
+  value      = one(concat(aws_secretsmanager_secret_version.secretsmanager_secret_version[*].version_id, aws_secretsmanager_secret_version.secretsmanager_secret_version_unmanaged[*].version_id, aws_secretsmanager_secret_version.existing_secret_version[*].version_id))
   depends_on = [aws_secretsmanager_secret.secretsmanager_secret]
 }
 output "secret_name" {
-  value      = aws_secretsmanager_secret.secretsmanager_secret.name
+  value      = one(aws_secretsmanager_secret.secretsmanager_secret[*].name)
   depends_on = [aws_secretsmanager_secret.secretsmanager_secret]
 }
