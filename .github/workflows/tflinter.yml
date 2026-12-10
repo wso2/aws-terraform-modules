@@ -30,3 +30,19 @@ jobs:
           VALIDATE_TERRAFORM_TFLINT: true
           DEFAULT_BRANCH: main
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  style:
+    name: Terraform Style
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check Terraform style on changed lines
+        run: python3 .github/scripts/tf_style_check.py "${{ github.event.pull_request.base.sha || 'origin/main' }}"
