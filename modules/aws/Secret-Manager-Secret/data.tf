@@ -11,7 +11,7 @@
 
 data "aws_iam_policy_document" "iam_policy_document" {
 
-  count = var.create_secret_reader_iam_policy ? 1 : 0
+  count = local.create_secret && var.create_secret_reader_iam_policy ? 1 : 0
 
   statement {
     sid    = "EnableAnotherAWSAccountToReadTheSecret"
@@ -23,6 +23,6 @@ data "aws_iam_policy_document" "iam_policy_document" {
     }
 
     actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
-    resources = [aws_secretsmanager_secret.secretsmanager_secret.arn]
+    resources = [aws_secretsmanager_secret.secretsmanager_secret[0].arn]
   }
 }

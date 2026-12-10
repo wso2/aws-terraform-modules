@@ -16,6 +16,7 @@ variable "secret_string" {
 variable "secret_name" {
   type        = string
   description = "Secret name for string"
+  default     = null
 }
 variable "tags" {
   type        = map(string)
@@ -46,4 +47,21 @@ variable "replica_regions" {
   type        = list(string)
   description = "Replica regions for secret"
   default     = []
+}
+
+variable "ignore_secret_string_changes" {
+  description = "Set the secret value on creation only and ignore later changes for values managed outside Terraform"
+  type        = bool
+  default     = false
+}
+
+variable "existing_secret_id" {
+  description = "ID or ARN of an existing secret to write a new version to instead of creating a secret"
+  type        = string
+  default     = null
+
+  validation {
+    condition     = (var.existing_secret_id == null) != (var.secret_name == null)
+    error_message = "Set exactly one of secret_name or existing_secret_id."
+  }
 }
