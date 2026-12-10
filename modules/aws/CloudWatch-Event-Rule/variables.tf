@@ -64,3 +64,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "rule_name" {
+  description = "Rule name to use instead of the generated name"
+  type        = string
+  default     = null
+}
